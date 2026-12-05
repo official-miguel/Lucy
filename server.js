@@ -63,20 +63,36 @@ const MAX_CHARS_PER_MESSAGE = 8000;
 /** Finish reasons that mean the reply was blocked rather than finished. */
 const BLOCKED_FINISH = new Set(["SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY"]);
 
-if (!process.env.GEMINI_API_KEY) {
+/** True when running as a Vercel Function (Vercel sets this variable). */
+const ON_VERCEL = !!process.env.VERCEL;
+const HAS_KEY = !!process.env.GEMINI_API_KEY;
+
+if (!HAS_KEY) {
   console.error(
-    "\n  Missing GEMINI_API_KEY.\n" +
-      "  Get a key at https://aistudio.google.com/apikey, copy .env.example to .env,\n" +
-      "  paste the key into it, then run npm start again.\n"
+    ON_VERCEL
+      ? "Missing GEMINI_API_KEY. Add it in Vercel: Project > Settings > Environment Variables, then redeploy."
+      : "\n  Missing GEMINI_API_KEY.\n" +
+          "  Get a key at https://aistudio.google.com/apikey, copy .env.example to .env,\n" +
+          "  paste the key into it, then run npm start again.\n"
   );
-  process.exit(1);
+  // Locally there's no point running without a key. On Vercel, keep the
+  // function alive so the page loads and explains the problem instead of crashing.
+  if (!ON_VERCEL) process.exit(1);
 }
 
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+const ai = HAS_KEY ? new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY }) : null;
 
-/** Filled at startup by loadModels(). */
+/** Replaced by the live list from Google on first use (see ensureModels). */
 let MODELS = FALLBACK_MODELS.map((id) => ({ id, label: labelFor(id) }));
 let DEFAULT_MODEL = pickDefault(MODELS.map((m) => m.id));
+
+/** Fetches the model list once per server instance; later calls reuse the result. */
+let modelsReady = null;
+function ensureModels() {
+  if (!HAS_KEY) return Promise.resolve();
+  if (!modelsReady) modelsReady = loadModels();
+  return modelsReady;
+}
 
 // ---------------------------------------------------------------------------
 // HTTP app
@@ -94,14 +110,31 @@ app.use((req, res, next) => {
   next();
 });
 
-app.use(express.static(path.join(__dirname, "public"), { extensions: ["html"] }));
+// Locally Express serves ./public. On Vercel, ./public is served by Vercel's CDN
+// and express.static is ignored, so "/" is handled explicitly below.
+const PUBLIC_DIR = path.join(__dirname, "public");
+app.use(express.static(PUBLIC_DIR, { extensions: ["html"] }));
+app.get("/", (req, res) => {
+  res.sendFile(path.join(PUBLIC_DIR, "index.html"), (err) => {
+    if (err && !res.headersSent) res.redirect(302, "/index.html");
+  });
+});
 
 /** Lets the page build its model dropdown. */
-app.get("/api/config", (req, res) => {
-  res.json({ models: MODELS, defaultModel: DEFAULT_MODEL });
+app.get("/api/config", async (req, res) => {
+  await ensureModels();
+  res.json({ models: MODELS, defaultModel: DEFAULT_MODEL, ready: HAS_KEY });
 });
 
 app.post("/api/chat", async (req, res) => {
+  if (!HAS_KEY) {
+    // Reply in the normal event format so the page speaks a clear apology.
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.end(`data: ${JSON.stringify({ type: "error", code: "auth", message: "The server has no GEMINI_API_KEY set." })}\n\n`);
+    return;
+  }
+  await ensureModels();
+
   // ---- 1. Validate input -------------------------------------------------
   const model = MODELS.some((m) => m.id === req.body?.model) ? req.body.model : DEFAULT_MODEL;
   let contents;
@@ -534,7 +567,7 @@ async function loadOrCreateCert() {
 // ---------------------------------------------------------------------------
 
 async function main() {
-  await loadModels();
+  await ensureModels();
 
   http.createServer(app).listen(PORT, HOST, () => {
     console.log(`\n  Voice assistant running (Gemini)`);
@@ -553,7 +586,14 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error("Failed to start:", err);
-  process.exit(1);
-});
+// On Vercel the platform runs the exported app as a function: no listening,
+// no certificate files (its file system is read-only, and it serves HTTPS itself).
+// Locally, `node server.js` starts the HTTP and HTTPS servers.
+if (!ON_VERCEL && require.main === module) {
+  main().catch((err) => {
+    console.error("Failed to start:", err);
+    process.exit(1);
+  });
+}
+
+module.exports = app;

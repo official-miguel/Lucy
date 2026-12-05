@@ -1612,6 +1612,9 @@ async function loadModels() {
     const cfg = await res.json();
     ui.modelSelect.textContent = "";
     for (const m of cfg.models) ui.modelSelect.append(new Option(m.label, m.id));
+    if (cfg.ready === false) {
+      ui.startNotice.textContent = "The server isn't set up yet: its Gemini API key is missing. The site owner needs to add GEMINI_API_KEY.";
+    }
     const valid = cfg.models.some((m) => m.id === settings.model);
     settings.model = valid ? settings.model : cfg.defaultModel;
     ui.modelSelect.value = settings.model;

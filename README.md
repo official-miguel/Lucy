@@ -60,6 +60,16 @@ If the phone can't connect, allow Node.js through Windows Firewall
 New-NetFirewallRule -DisplayName "Voice assistant" -Direction Inbound -Protocol TCP -LocalPort 3000,3443 -Action Allow -Profile Private
 ```
 
+## Deploying to Vercel
+
+The same code runs on Vercel with no changes: Vercel serves `public/` from its CDN,
+runs `server.js` as a function, and provides HTTPS (so the mic works on phones).
+
+1. Import the GitHub repo in Vercel (framework preset: Other / Express).
+2. In **Project > Settings > Environment Variables**, add `GEMINI_API_KEY` with your
+   key (all environments). Optional: `DEFAULT_MODEL`, `THINKING_LEVEL`.
+3. Redeploy. Without the key the page still loads but tells you the key is missing.
+
 ## How the turn-taking works
 
 | State | What happens |

@@ -1,0 +1,1633 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+<meta name="theme-color" content="#0a0a0a" />
+<meta name="color-scheme" content="dark" />
+<title>Voice · Miguel Muiruri</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Grand+Hotel&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+/* ==========================================================================
+   Theme — taken from official-miguel.vercel.app
+   Near-black canvas, faint grid, lime accent, Inter + JetBrains Mono,
+   Grand Hotel script for the wordmark, pill-shaped controls.
+   ========================================================================== */
+:root {
+  --bg: #0a0a0a;
+  --bg-2: #0f0f0f;
+  --card: #131313;
+  --card-2: #191919;
+  --line: #222;
+  --line-2: #2f2f2f;
+  --text: #f2f2f2;
+  --muted: #a3a3a3;
+  --dim: #6b6b6b;
+  --lime: #32cd32;
+  --lime-2: #28a428;
+  --cyan: #00c2d1;
+  --red: #ff4d4d;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --radius: 18px;
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-t: env(safe-area-inset-top, 0px);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+  min-height: 100dvh;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; border: 0; background: none; }
+:focus-visible { outline: 2px solid var(--lime); outline-offset: 3px; }
+
+/* Faint grid + soft radial light, like the site's hero. */
+.backdrop {
+  position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background:
+    radial-gradient(60% 45% at 50% 45%, rgba(50, 205, 50, .07), transparent 70%),
+    radial-gradient(90% 70% at 50% 110%, rgba(0, 194, 209, .04), transparent 70%);
+}
+.backdrop::after {
+  content: ""; position: absolute; inset: 0;
+  background-image:
+    linear-gradient(var(--line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size: 48px 48px;
+  opacity: .35;
+  -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 45%, #000 20%, transparent 75%);
+          mask-image: radial-gradient(ellipse 70% 60% at 50% 45%, #000 20%, transparent 75%);
+}
+
+/* ---------- App shell ---------- */
+.app {
+  position: relative; z-index: 1;
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  padding-top: var(--safe-t);
+}
+
+.topbar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 18px;
+  gap: 12px;
+}
+.brand { display: flex; align-items: baseline; gap: 6px; text-decoration: none; color: var(--text); }
+.brand .script { font-family: "Grand Hotel", cursive; font-size: 26px; line-height: 1; }
+.brand .code { font-family: "JetBrains Mono", monospace; font-size: 13px; color: var(--lime); }
+
+.pill {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: rgba(19, 19, 19, .7);
+  font-size: 12px; color: var(--muted);
+  font-family: "JetBrains Mono", monospace;
+  white-space: nowrap;
+}
+.pill .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); transition: background .3s var(--ease), box-shadow .3s var(--ease); }
+.pill[data-live="true"] .dot { background: var(--lime); box-shadow: 0 0 0 4px rgba(50, 205, 50, .18); }
+.pill[data-live="muted"] .dot { background: var(--red); }
+
+.icon-btn {
+  width: 44px; height: 44px; border-radius: 50%;
+  display: grid; place-items: center;
+  border: 1px solid var(--line-2);
+  background: var(--card);
+  color: var(--muted);
+  transition: color .2s, border-color .2s, transform .2s var(--ease);
+}
+.icon-btn:hover { color: var(--text); border-color: #3a3a3a; }
+.icon-btn:active { transform: scale(.94); }
+.icon-btn svg { width: 20px; height: 20px; }
+
+/* ---------- Stage: orb + status + transcript ---------- */
+.stage {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  min-height: 0;
+  padding: 0 20px;
+  text-align: center;
+}
+.orb-wrap {
+  /* The canvas is larger than the orb so the glow and ripples have room. */
+  --orb: clamp(150px, 42vmin, 200px);
+  width: min(calc(var(--orb) * 2.3), 100%, 52dvh);
+  height: auto;
+  aspect-ratio: 1;
+  flex: none;
+  position: relative;
+  border-radius: 50%;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+.orb-wrap canvas { width: 100%; height: 100%; display: block; }
+
+.status {
+  margin-top: 4px;
+  min-height: 22px;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 13px;
+  letter-spacing: .04em;
+  color: var(--muted);
+  transition: opacity .25s var(--ease);
+}
+.status.hidden { opacity: 0; }
+
+.transcript {
+  margin-top: 14px;
+  max-width: min(640px, 92vw);
+  min-height: 2.8em;
+  font-size: clamp(16px, 2.4vw, 19px);
+  line-height: 1.4;
+  color: var(--text);
+  transition: opacity .5s var(--ease);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.transcript .interim { color: var(--dim); }
+.transcript.faded { opacity: 0; }
+
+/* ---------- Bottom bar ---------- */
+.controls {
+  display: flex; justify-content: center; align-items: center;
+  gap: 22px;
+  padding: 18px 20px calc(22px + var(--safe-b));
+}
+.round {
+  width: 64px; height: 64px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: var(--card);
+  border: 1px solid var(--line-2);
+  color: var(--text);
+  transition: background .25s var(--ease), color .25s var(--ease), border-color .25s var(--ease), transform .2s var(--ease);
+}
+.round:active { transform: scale(.93); }
+.round svg { width: 26px; height: 26px; }
+.round.mic[aria-pressed="false"] { background: var(--lime); border-color: var(--lime); color: #0a0a0a; }
+.round.mic[aria-pressed="true"]  { background: var(--card-2); color: var(--red); border-color: #4a2323; }
+.round.chat[aria-expanded="true"] { background: #f2f2f2; color: #0a0a0a; border-color: #f2f2f2; }
+.round.end { background: var(--red); border-color: var(--red); color: #fff; }
+.round .off { display: none; }
+.round.mic[aria-pressed="true"] .on { display: none; }
+.round.mic[aria-pressed="true"] .off { display: block; }
+
+/* ---------- Chat panel (slide-up) ---------- */
+.sheet-scrim {
+  position: fixed; inset: 0; z-index: 20;
+  background: rgba(0, 0, 0, .5);
+  opacity: 0; pointer-events: none;
+  transition: opacity .3s var(--ease);
+}
+.sheet-scrim.open { opacity: 1; pointer-events: auto; }
+
+.chat-panel {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 21;
+  margin: 0 auto;
+  width: min(720px, 100%);
+  height: min(70dvh, 640px);
+  display: flex; flex-direction: column;
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: 22px 22px 0 0;
+  transform: translateY(102%);
+  transition: transform .38s var(--ease);
+  user-select: text;
+}
+.chat-panel.open { transform: none; }
+.panel-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.panel-head h2 { font-size: 15px; font-weight: 600; }
+.panel-head .sub { font-family: "JetBrains Mono", monospace; font-size: 12px; color: var(--dim); }
+.chat-log {
+  flex: 1; overflow-y: auto;
+  padding: 18px 16px calc(18px + var(--safe-b));
+  display: flex; flex-direction: column; gap: 10px;
+  overscroll-behavior: contain;
+}
+.chat-empty { margin: auto; color: var(--dim); font-size: 14px; }
+.msg {
+  max-width: 82%;
+  padding: 10px 14px;
+  border-radius: 16px;
+  font-size: 15px; line-height: 1.45;
+  white-space: pre-wrap; word-wrap: break-word;
+}
+.msg.user { align-self: flex-end; background: var(--lime); color: #0a0a0a; border-bottom-right-radius: 6px; }
+.msg.assistant { align-self: flex-start; background: var(--card-2); border: 1px solid var(--line); border-bottom-left-radius: 6px; }
+.msg.interrupted { opacity: .6; }
+.msg.interrupted::after { content: " — interrupted"; color: var(--dim); font-size: 12px; font-family: "JetBrains Mono", monospace; }
+.msg.error { align-self: center; background: transparent; color: var(--red); font-size: 13px; font-family: "JetBrains Mono", monospace; }
+
+/* ---------- Settings side sheet ---------- */
+.settings {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 21;
+  width: min(360px, 92vw);
+  background: var(--bg-2);
+  border-left: 1px solid var(--line);
+  padding: calc(18px + var(--safe-t)) 20px calc(20px + var(--safe-b));
+  display: flex; flex-direction: column; gap: 22px;
+  overflow-y: auto;
+  transform: translateX(102%);
+  transition: transform .38s var(--ease);
+}
+.settings.open { transform: none; }
+.settings .panel-head { padding: 0 0 14px; }
+.field { display: flex; flex-direction: column; gap: 8px; }
+.field label, .field .label { font-size: 14px; font-weight: 500; display: flex; justify-content: space-between; gap: 8px; }
+.field .value { font-family: "JetBrains Mono", monospace; color: var(--lime); font-size: 13px; }
+.field .hint { font-size: 12px; color: var(--dim); line-height: 1.4; }
+select {
+  appearance: none;
+  width: 100%;
+  padding: 12px 40px 12px 14px;
+  background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23a3a3a3' stroke-width='1.6'%3E%3Cpath d='M1 1.5l5 5 5-5'/%3E%3C/svg%3E") no-repeat right 14px center;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+}
+input[type="range"] { width: 100%; accent-color: var(--lime); height: 28px; }
+.switch { position: relative; width: 50px; height: 30px; flex: none; }
+.switch input { position: absolute; opacity: 0; inset: 0; cursor: pointer; z-index: 1; }
+.switch .track { position: absolute; inset: 0; border-radius: 999px; background: var(--card-2); border: 1px solid var(--line-2); transition: background .2s; }
+.switch .track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--muted); transition: transform .25s var(--ease), background .2s; }
+.switch input:checked + .track { background: var(--lime); border-color: var(--lime); }
+.switch input:checked + .track::after { transform: translateX(20px); background: #0a0a0a; }
+.switch input:focus-visible + .track { outline: 2px solid var(--lime); outline-offset: 3px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+
+/* ---------- Start / message screen ---------- */
+.start {
+  position: fixed; inset: 0; z-index: 40;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 22px;
+  padding: 24px;
+  text-align: center;
+  background: var(--bg);
+  transition: opacity .45s var(--ease), visibility .45s;
+}
+.start.gone { opacity: 0; visibility: hidden; }
+.start h1 { font-size: clamp(30px, 7vw, 52px); font-weight: 700; letter-spacing: -.03em; line-height: 1.05; }
+.start h1 em { font-style: normal; color: var(--lime); }
+.start p { color: var(--muted); max-width: 440px; line-height: 1.5; }
+.start .notice { color: var(--red); font-family: "JetBrains Mono", monospace; font-size: 13px; max-width: 460px; line-height: 1.5; }
+.start .notice:empty { display: none; }
+.btn-primary {
+  display: inline-flex; align-items: center; gap: 10px;
+  padding: 16px 30px;
+  border-radius: 999px;
+  background: var(--lime); color: #0a0a0a;
+  font-weight: 600; font-size: 17px;
+  transition: transform .2s var(--ease), background .2s;
+}
+.btn-primary:hover { background: #3be03b; }
+.btn-primary:active { transform: scale(.96); }
+.btn-primary[disabled] { background: var(--card-2); color: var(--dim); cursor: not-allowed; }
+.btn-primary svg { width: 20px; height: 20px; }
+
+.toast {
+  position: fixed; left: 50%; top: calc(70px + var(--safe-t)); z-index: 30;
+  transform: translate(-50%, -10px);
+  max-width: min(520px, 90vw);
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: var(--card-2);
+  border: 1px solid var(--line-2);
+  font-size: 13px; color: var(--text);
+  opacity: 0; pointer-events: none;
+  transition: opacity .3s var(--ease), transform .3s var(--ease);
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .01ms !important; }
+}
+@media (max-height: 560px) {
+  .orb-wrap { --orb: clamp(110px, 30vmin, 160px); }
+  .controls { padding-top: 8px; }
+}
+</style>
+</head>
+<body>
+<div class="backdrop" aria-hidden="true"></div>
+
+<!-- ================= Start screen ================= -->
+<section class="start" id="start" aria-labelledby="startTitle">
+  <a class="brand" href="https://official-miguel.vercel.app/" target="_blank" rel="noopener">
+    <span class="script">Miguel Muiruri</span><span class="code">&lt;/&gt;</span>
+  </a>
+  <h1 id="startTitle">Just <em>talk</em>.<br />I'll talk back.</h1>
+  <p id="startText">Hands-free voice mode. Speak naturally, pause when you're done, and interrupt any time.</p>
+  <button class="btn-primary" id="startBtn" type="button">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4"/></svg>
+    Tap to start
+  </button>
+  <div class="notice" id="startNotice" role="alert"></div>
+</section>
+
+<!-- ================= Main voice view ================= -->
+<div class="app" id="app" aria-hidden="true">
+  <header class="topbar">
+    <a class="brand" href="https://official-miguel.vercel.app/" target="_blank" rel="noopener" aria-label="Miguel Muiruri website">
+      <span class="script">Miguel</span><span class="code">&lt;/&gt;</span>
+    </a>
+    <span class="pill" id="livePill" data-live="false"><span class="dot"></span><span id="livePillText">Offline</span></span>
+    <button class="icon-btn" id="settingsBtn" type="button" aria-label="Settings" aria-controls="settings" aria-expanded="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+    </button>
+  </header>
+
+  <main class="stage">
+    <div class="orb-wrap" id="orbWrap" role="button" tabindex="0" aria-label="Voice orb. Tap to interrupt the assistant.">
+      <canvas id="orb"></canvas>
+    </div>
+    <div class="status hidden" id="status" aria-live="polite"></div>
+    <div class="transcript" id="transcript" aria-live="off"></div>
+  </main>
+
+  <nav class="controls" aria-label="Session controls">
+    <button class="round mic" id="micBtn" type="button" aria-pressed="false" aria-label="Mute microphone">
+      <svg class="on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4"/></svg>
+      <svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M9 9v1a3 3 0 0 0 5.1 2.1M15 9.3V5a3 3 0 0 0-5.7-1.3M19 10a7 7 0 0 1-1.2 3.9M5 10a7 7 0 0 0 10.6 6M12 17v4"/></svg>
+    </button>
+    <button class="round chat" id="chatBtn" type="button" aria-expanded="false" aria-controls="chatPanel" aria-label="Show conversation">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M8.5 10.5h7M8.5 14h4.5"/></svg>
+    </button>
+    <button class="round end" id="endBtn" type="button" aria-label="End session">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </nav>
+</div>
+
+<!-- ================= Chat panel ================= -->
+<div class="sheet-scrim" id="scrim"></div>
+<section class="chat-panel" id="chatPanel" aria-label="Conversation" aria-hidden="true">
+  <div class="panel-head">
+    <div><h2>Conversation</h2><div class="sub" id="chatCount">0 messages</div></div>
+    <button class="icon-btn" id="chatClose" type="button" aria-label="Hide conversation">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+    </button>
+  </div>
+  <div class="chat-log" id="chatLog"><div class="chat-empty" id="chatEmpty">Nothing said yet.</div></div>
+</section>
+
+<!-- ================= Settings ================= -->
+<aside class="settings" id="settings" aria-label="Settings" aria-hidden="true">
+  <div class="panel-head">
+    <h2>Settings</h2>
+    <button class="icon-btn" id="settingsClose" type="button" aria-label="Close settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+
+  <div class="field">
+    <label for="silenceInput">Silence before replying <span class="value" id="silenceValue"></span></label>
+    <input type="range" id="silenceInput" min="500" max="2500" step="100" />
+    <span class="hint">Shorter feels snappier but may cut you off mid-thought.</span>
+  </div>
+
+  <div class="field">
+    <label for="voiceSelect">Voice</label>
+    <select id="voiceSelect"></select>
+  </div>
+
+  <div class="field">
+    <label for="rateInput">Speech rate <span class="value" id="rateValue"></span></label>
+    <input type="range" id="rateInput" min="0.7" max="1.6" step="0.05" />
+  </div>
+
+  <div class="field">
+    <div class="row">
+      <label for="headphonesInput" class="label">Using headphones</label>
+      <span class="switch"><input type="checkbox" id="headphonesInput" role="switch" /><span class="track"></span></span>
+    </div>
+    <span class="hint">On: keep listening while I speak, so you can interrupt by talking. Off: I stop listening while I speak (no echo); tap the orb to interrupt.</span>
+  </div>
+
+  <div class="field">
+    <label for="modelSelect">Model</label>
+    <select id="modelSelect"></select>
+  </div>
+</aside>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+"use strict";
+/* ==========================================================================
+   Live voice assistant — client
+   --------------------------------------------------------------------------
+   State machine:  idle -> listening -> waiting -> thinking -> speaking
+     idle       muted, or session not started
+     listening  hearing speech (orb follows mic volume)
+     waiting    silence timer running after the last speech result
+     thinking   request sent, no audio yet
+     speaking   sentences are being read aloud as they stream in
+   ========================================================================== */
+
+/* ---------- Small helpers ---------- */
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const isAndroid = /Android/i.test(navigator.userAgent);
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+const wordCount = (s) => (s.trim().match(/\S+/g) || []).length;
+const joinText = (...parts) => parts.map((p) => (p || "").trim()).filter(Boolean).join(" ");
+
+/* ==========================================================================
+   Settings (persisted in localStorage)
+   ========================================================================== */
+const SETTINGS_KEY = "voice-assistant-settings-v1";
+const settings = Object.assign(
+  { silenceMs: 1000, voiceURI: "", rate: 1.05, headphones: false, model: "" },
+  safeParse(localStorage.getItem(SETTINGS_KEY))
+);
+function saveSettings() { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); }
+function safeParse(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
+
+/* ==========================================================================
+   Text helpers: markdown stripping + sentence splitting
+   ========================================================================== */
+
+/** Safety net: the system prompt asks for plain speech, but strip anything that slips through. */
+function stripMarkdown(text) {
+  return text
+    .replace(/```[\s\S]*?(```|$)/g, " ")               // fenced code
+    .replace(/`([^`]*)`/g, "$1")                         // inline code
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")            // images
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")             // links -> label
+    .replace(/https?:\/\/\S+|www\.\S+/g, "the link")    // bare URLs
+    .replace(/^\s{0,3}#{1,6}\s+/gm, "")                  // headings
+    .replace(/^\s{0,3}>\s?/gm, "")                       // quotes
+    .replace(/^\s*(?:[-*+•]|\d+[.)])\s+/gm, "")          // list markers
+    .replace(/(\*\*|__)(.*?)\1/g, "$2")                  // bold
+    .replace(/(\*|_)(\S(?:.*?\S)?)\1/g, "$2")            // italics
+    .replace(/~~(.*?)~~/g, "$1")                         // strike
+    .replace(/[|*_#~^<>{}\[\]\\]/g, " ")                 // leftover symbols
+    .replace(/\p{Extended_Pictographic}|️|‍/gu, "") // emojis
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const ABBREVIATIONS = new Set(["mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "vs", "etc", "e.g", "i.e", "no", "approx", "inc", "ltd"]);
+const MAX_CHUNK = 220; // Chrome can cut off long utterances, so force a break around here.
+
+/**
+ * Pulls complete sentences off the front of `buffer`.
+ * A sentence ends at . ! ? (followed by whitespace) or at a newline.
+ * With `flush`, whatever is left counts as a final sentence.
+ * Returns { sentences, rest }.
+ */
+function splitSentences(buffer, flush = false) {
+  const sentences = [];
+  let start = 0;
+  for (let i = 0; i < buffer.length; i++) {
+    const ch = buffer[i];
+    let end = -1;
+    if (ch === "\n") {
+      end = i;
+    } else if (ch === "." || ch === "!" || ch === "?") {
+      // Swallow runs like "?!" or "..." and closing quotes/brackets.
+      let j = i + 1;
+      while (j < buffer.length && /[.!?"'”’)\]]/.test(buffer[j])) j++;
+      if (j >= buffer.length) break; // need to see the next char before deciding
+      if (!/\s/.test(buffer[j])) { i = j - 1; continue; } // "3.5", "e.g.x"
+      if (ch === ".") {
+        const word = buffer.slice(start, i).split(/\s+/).pop().toLowerCase();
+        if (ABBREVIATIONS.has(word) || /^[a-z]$/i.test(word)) { i = j - 1; continue; }
+      }
+      end = j - 1;
+      i = j - 1;
+    }
+    if (end >= 0) {
+      const s = buffer.slice(start, end + 1).trim();
+      if (s) sentences.push(s);
+      start = end + 1;
+    }
+  }
+  let rest = buffer.slice(start);
+
+  // Very long run with no punctuation: break at a comma or space.
+  while (rest.length > MAX_CHUNK) {
+    const cut = Math.max(rest.lastIndexOf(", ", MAX_CHUNK), rest.lastIndexOf(" ", MAX_CHUNK));
+    const at = cut > 40 ? cut + 1 : MAX_CHUNK;
+    sentences.push(rest.slice(0, at).trim());
+    rest = rest.slice(at);
+  }
+  if (flush && rest.trim()) { sentences.push(rest.trim()); rest = ""; }
+  return { sentences, rest };
+}
+
+/* ==========================================================================
+   TTS layer — swappable.
+   --------------------------------------------------------------------------
+   Any engine must provide:
+     speak(text, { onStart, onBoundary, onEnd })   queue one sentence; plays in order
+         onStart()            audio for this sentence began
+         onBoundary(charIdx)  a word started (drives the orb; optional)
+         onEnd(completed)     sentence finished (true) or was cancelled (false)
+     cancel()                 stop now and drop the queue
+     prime()                  called once inside the start tap (unlocks audio)
+   A cloud voice can implement the same shape with an <audio> element.
+   ========================================================================== */
+function createBrowserTTS() {
+  const synth = window.speechSynthesis;
+  const live = new Set();   // keep utterances referenced (Chrome GC bug drops their events)
+  let voice = null;
+  let rate = 1;
+  let keepAlive = 0;
+
+  // Chrome desktop silently stops after ~15 s of continuous speech.
+  // Pausing and resuming every 10 s resets that timer. On Android pause() acts like cancel(), so skip it there.
+  function startKeepAlive() {
+    if (isAndroid || keepAlive) return;
+    keepAlive = setInterval(() => {
+      if (synth.speaking && !synth.paused) { synth.pause(); synth.resume(); }
+    }, 10000);
+  }
+  function stopKeepAlive() { clearInterval(keepAlive); keepAlive = 0; }
+
+  return {
+    setVoice(v) { voice = v || null; },
+    setRate(r) { rate = r; },
+    prime() {
+      // An empty utterance inside a user gesture unlocks speech for later calls.
+      const u = new SpeechSynthesisUtterance("");
+      u.volume = 0;
+      synth.speak(u);
+    },
+    speak(text, { onStart, onBoundary, onEnd } = {}) {
+      const u = new SpeechSynthesisUtterance(text);
+      if (voice) { u.voice = voice; u.lang = voice.lang; }
+      u.rate = rate;
+      let finished = false;
+      const finish = (completed) => {
+        if (finished) return;
+        finished = true;
+        live.delete(u);
+        if (!live.size) stopKeepAlive();
+        onEnd && onEnd(completed);
+      };
+      u.onstart = () => { startKeepAlive(); onStart && onStart(); };
+      u.onboundary = (e) => { if (e.name === "word" || e.name === undefined) onBoundary && onBoundary(e.charIndex); };
+      u.onend = () => finish(true);
+      u.onerror = (e) => finish(e.error !== "interrupted" && e.error !== "canceled" ? true : false);
+      live.add(u);
+      synth.speak(u);
+      return u;
+    },
+    cancel() {
+      const pending = [...live];
+      live.clear();
+      stopKeepAlive();
+      synth.cancel();
+      // Some Chrome builds skip onend after cancel(); make sure every caller hears back.
+      pending.forEach((u) => u.onerror && u.onerror({ error: "canceled" }));
+    },
+  };
+}
+const tts = createBrowserTTS();
+
+/** speak(sentence): the one call the rest of the app uses. Swap `tts` to change engines. */
+function speak(sentence, handlers) {
+  const clean = stripMarkdown(sentence);
+  if (!clean) { handlers && handlers.onEnd && handlers.onEnd(true); return; }
+  tts.speak(clean, handlers);
+}
+
+/* ==========================================================================
+   UI references
+   ========================================================================== */
+const ui = {
+  start: $("start"), startBtn: $("startBtn"), startNotice: $("startNotice"), startText: $("startText"),
+  app: $("app"), status: $("status"), transcript: $("transcript"),
+  pill: $("livePill"), pillText: $("livePillText"),
+  orbWrap: $("orbWrap"), canvas: $("orb"),
+  micBtn: $("micBtn"), chatBtn: $("chatBtn"), endBtn: $("endBtn"),
+  scrim: $("scrim"), chatPanel: $("chatPanel"), chatLog: $("chatLog"), chatEmpty: $("chatEmpty"), chatCount: $("chatCount"), chatClose: $("chatClose"),
+  settings: $("settings"), settingsBtn: $("settingsBtn"), settingsClose: $("settingsClose"),
+  silenceInput: $("silenceInput"), silenceValue: $("silenceValue"),
+  voiceSelect: $("voiceSelect"), rateInput: $("rateInput"), rateValue: $("rateValue"),
+  headphonesInput: $("headphonesInput"), modelSelect: $("modelSelect"),
+  toast: $("toast"),
+};
+
+let toastTimer = 0;
+function toast(text, ms = 3500) {
+  ui.toast.textContent = text;
+  ui.toast.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => ui.toast.classList.remove("show"), ms);
+}
+
+/* ==========================================================================
+   App state
+   ========================================================================== */
+const app = {
+  state: "idle",
+  sessionOn: false,
+  muted: false,
+  history: [],             // [{role, content}] — only completed exchanges
+  // What the user has said that has not been answered yet:
+  carried: "",             // text from recognition sessions that already ended
+  sessionFinal: "",        // final text in the current recognition session
+  sessionInterim: "",      // interim text in the current recognition session
+  resultOffset: 0,         // ignore result indexes below this (already answered)
+  lastResultCount: 0,
+  silenceTimer: 0,
+  settleTimer: 0,
+  turn: null,              // the reply in flight (see startReply)
+  heardBeforeInterrupt: "",// what the user heard of a reply they cut off
+};
+
+function pendingText() {
+  return joinText(app.carried, app.sessionFinal, app.sessionInterim);
+}
+
+/* ---------- State + status text ---------- */
+const STATUS = { idle: "", listening: "Listening...", waiting: "Listening...", thinking: "Thinking...", speaking: "Speaking..." };
+let statusSwap = 0;
+
+function setState(next) {
+  if (app.state === next) return;
+  app.state = next;
+  orb.setState(next);
+  setStatus(app.muted && next === "idle" ? "Muted" : STATUS[next]);
+  ui.transcript.classList.toggle("faded", next === "speaking");
+  updatePill();
+}
+
+function setStatus(text) {
+  if (ui.status.textContent === text && !ui.status.classList.contains("hidden")) return;
+  ui.status.classList.add("hidden");
+  clearTimeout(statusSwap);
+  statusSwap = setTimeout(() => {
+    ui.status.textContent = text;
+    if (text) ui.status.classList.remove("hidden");
+  }, 180);
+}
+
+function updatePill() {
+  if (!app.sessionOn) { ui.pill.dataset.live = "false"; ui.pillText.textContent = "Offline"; return; }
+  if (app.muted) { ui.pill.dataset.live = "muted"; ui.pillText.textContent = "Mic off"; return; }
+  ui.pill.dataset.live = "true";
+  ui.pillText.textContent = "Live";
+}
+
+function renderTranscript() {
+  const done = joinText(app.carried, app.sessionFinal);
+  const interim = app.sessionInterim.trim();
+  ui.transcript.textContent = "";
+  if (done) ui.transcript.append(document.createTextNode(done + (interim ? " " : "")));
+  if (interim) {
+    const span = document.createElement("span");
+    span.className = "interim";
+    span.textContent = interim;
+    ui.transcript.append(span);
+  }
+}
+
+/* ==========================================================================
+   Speech recognition
+   ========================================================================== */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recognition = null;
+const rec = {
+  running: false,
+  pausedForSpeech: false, // echo guard when not using headphones
+  restartDelay: 250,
+  startedAt: 0,
+  restartTimer: 0,
+  fatal: false,
+};
+
+function shouldListen() {
+  return app.sessionOn && !app.muted && !rec.pausedForSpeech && !rec.fatal;
+}
+
+function createRecognition() {
+  const r = new SR();
+  r.lang = navigator.language || "en-US";
+  // Android Chrome repeats earlier results when continuous is on, so there we
+  // run one utterance per session and restart in onend (same effect, no duplicates).
+  r.continuous = !isAndroid;
+  r.interimResults = true;
+  r.maxAlternatives = 1;
+
+  r.onstart = () => {
+    rec.running = true;
+    rec.startedAt = performance.now();
+  };
+
+  r.onresult = (event) => {
+    let finalText = "";
+    let interimText = "";
+    for (let i = app.resultOffset; i < event.results.length; i++) {
+      const res = event.results[i];
+      const t = res[0] ? res[0].transcript : "";
+      if (res.isFinal) finalText += t; else interimText += t;
+    }
+    app.lastResultCount = event.results.length;
+    const before = pendingText();
+    app.sessionFinal = finalText.trim();
+    app.sessionInterim = interimText.trim();
+    const now = pendingText();
+    if (!now || now === before) return;
+
+    rec.restartDelay = 250;
+    if (!analyser.active) mic.syntheticBump();
+    onUserSpeech(now);
+  };
+
+  r.onerror = (event) => {
+    switch (event.error) {
+      case "no-speech":
+      case "aborted":
+        break; // normal; onend restarts
+      case "audio-capture":
+        // Android cannot share the mic between getUserMedia and recognition.
+        // Give the mic to recognition and animate the orb from speech results instead.
+        if (analyser.active) { analyser.release(); toast("Using simplified mic animation on this device."); }
+        else { toast("No microphone found."); rec.restartDelay = 3000; }
+        break;
+      case "not-allowed":
+      case "service-not-allowed":
+        rec.fatal = true;
+        endSession("Microphone access was blocked. Allow the mic for this site in Chrome's settings, then tap start again.");
+        break;
+      case "network":
+        toast("Speech recognition needs an internet connection. Retrying...");
+        rec.restartDelay = Math.min(rec.restartDelay * 2, 8000);
+        break;
+      case "language-not-supported":
+        rec.fatal = true;
+        endSession("Speech recognition doesn't support your browser language. Change Chrome's language to English and try again.");
+        break;
+      default:
+        rec.restartDelay = Math.min(rec.restartDelay * 2, 5000);
+    }
+  };
+
+  r.onend = () => {
+    rec.running = false;
+    // Nothing said in this session is lost: fold it into the carried text.
+    app.carried = joinText(app.carried, app.sessionFinal, app.sessionInterim);
+    app.sessionFinal = "";
+    app.sessionInterim = "";
+    app.resultOffset = 0;
+    app.lastResultCount = 0;
+
+    // Sessions that die instantly in a loop get a growing delay.
+    const lasted = performance.now() - rec.startedAt;
+    if (lasted < 1000) rec.restartDelay = Math.min(rec.restartDelay * 1.6, 5000);
+    else if (lasted > 5000) rec.restartDelay = 250;
+    scheduleRecognitionRestart();
+  };
+  return r;
+}
+
+function startRecognition() {
+  clearTimeout(rec.restartTimer);
+  if (!shouldListen() || rec.running) return;
+  try {
+    recognition.start();
+    rec.running = true;
+  } catch {
+    // "already started" — harmless.
+  }
+}
+
+function scheduleRecognitionRestart() {
+  clearTimeout(rec.restartTimer);
+  if (!shouldListen()) return;
+  rec.restartTimer = setTimeout(startRecognition, rec.restartDelay);
+}
+
+function stopRecognition() {
+  clearTimeout(rec.restartTimer);
+  if (recognition && rec.running) {
+    try { recognition.abort(); } catch { /* not running */ }
+  }
+}
+
+/** Echo guard: without headphones the mic would hear the assistant, so stop listening while it talks. */
+function pauseRecognitionForSpeech() {
+  if (settings.headphones || rec.pausedForSpeech) return;
+  rec.pausedForSpeech = true;
+  stopRecognition();
+}
+function resumeRecognitionAfterSpeech() {
+  if (!rec.pausedForSpeech) return;
+  rec.pausedForSpeech = false;
+  rec.restartDelay = 250;
+  startRecognition();
+}
+
+/* ==========================================================================
+   Turn-taking
+   ========================================================================== */
+
+/** Called on every interim or final result that changed the user's text. */
+function onUserSpeech(text) {
+  const turn = app.turn;
+  // A late "final" for words we already sent is not new speech. Only more words count.
+  const isNewSpeech = !turn || wordCount(text) > wordCount(turn.sentText);
+
+  if (isNewSpeech) {
+    if (turn) interrupt("speech");
+    else tts.cancel(); // e.g. an apology still playing
+    ui.transcript.classList.remove("faded");
+    renderTranscript();
+    setState("listening");
+    armSilenceTimer();
+  } else {
+    renderTranscript();
+  }
+}
+
+function armSilenceTimer() {
+  clearTimeout(app.silenceTimer);
+  clearTimeout(app.settleTimer);
+  // After a short lull the orb settles into "waiting" while the timer runs.
+  app.settleTimer = setTimeout(() => { if (app.state === "listening") setState("waiting"); }, 350);
+  app.silenceTimer = setTimeout(onSilence, settings.silenceMs);
+}
+
+function clearSilenceTimer() {
+  clearTimeout(app.silenceTimer);
+  clearTimeout(app.settleTimer);
+}
+
+function onSilence() {
+  const text = pendingText();
+  if (!text || app.turn) return;
+  startReply(text);
+}
+
+/** Stop the assistant right now. Keeps the user's text so it merges with what they say next. */
+function interrupt(reason) {
+  const turn = app.turn;
+  clearSilenceTimer();
+  // Mark the turn dead BEFORE cancelling audio, so the cancelled sentences'
+  // onEnd callbacks can't mistake this for a reply that finished.
+  if (turn) {
+    app.turn = null;
+    turn.cancelled = true;
+    turn.controller.abort();
+  }
+  tts.cancel();
+  if (!turn) return;
+
+  const heard = turn.heardText();
+  if (turn.bubble) turn.bubble.remove();
+  if (heard) {
+    // Remember what they heard; it goes along with the merged message.
+    app.heardBeforeInterrupt = joinText(app.heardBeforeInterrupt, heard);
+    addChatMessage("assistant", heard, { interrupted: true });
+  }
+  resumeRecognitionAfterSpeech();
+  if (reason === "tap") {
+    setState(app.muted ? "idle" : "listening");
+    ui.transcript.classList.remove("faded");
+  }
+}
+
+/* ==========================================================================
+   Reply: stream from the server, speak sentence by sentence
+   ========================================================================== */
+async function startReply(userText) {
+  clearSilenceTimer();
+  const controller = new AbortController();
+  const turn = {
+    sentText: userText,
+    controller,
+    cancelled: false,
+    streamDone: false,
+    failed: false,
+    buffer: "",          // text not yet split into sentences
+    fullText: "",        // everything received
+    queued: 0,           // sentences waiting or playing
+    spoken: [],          // sentences that finished playing
+    current: "",         // sentence playing now
+    currentChar: 0,      // last word boundary within `current`
+    bubble: null,
+    heardText() {
+      const partial = this.current ? this.current.slice(0, this.currentChar).trim() : "";
+      return joinText(...this.spoken, partial);
+    },
+  };
+  app.turn = turn;
+  setState("thinking");
+
+  const messages = [...app.history, { role: "user", content: userText }];
+  const body = { messages, model: settings.model || undefined };
+  if (app.heardBeforeInterrupt) body.interruptedReply = app.heardBeforeInterrupt;
+
+  try {
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    if (!res.ok || !res.body) throw Object.assign(new Error(`HTTP ${res.status}`), { code: res.status >= 500 ? "server" : "bad_request" });
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let sse = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (turn.cancelled) return;
+      sse += decoder.decode(value, { stream: true });
+      let split;
+      while ((split = sse.indexOf("\n\n")) >= 0) {
+        const block = sse.slice(0, split);
+        sse = sse.slice(split + 2);
+        for (const line of block.split("\n")) {
+          if (!line.startsWith("data:")) continue;
+          const evt = JSON.parse(line.slice(5));
+          if (evt.type === "text") onToken(turn, evt.text);
+          else if (evt.type === "error") throw Object.assign(new Error(evt.message), { code: evt.code });
+        }
+      }
+    }
+    if (turn.cancelled) return;
+    turn.streamDone = true;
+    feedSentences(turn, true);
+    maybeFinishReply(turn);
+  } catch (err) {
+    if (turn.cancelled || err.name === "AbortError") return;
+    failReply(turn, err);
+  }
+}
+
+function onToken(turn, text) {
+  if (turn.cancelled) return;
+  turn.fullText += text;
+  turn.buffer += text;
+  if (!turn.bubble) turn.bubble = addChatMessage("assistant", "");
+  turn.bubble.textContent = stripMarkdown(turn.fullText);
+  ui.chatLog.scrollTop = ui.chatLog.scrollHeight;
+  feedSentences(turn, false);
+}
+
+/** Queue every complete sentence for speech as soon as it exists. */
+function feedSentences(turn, flush) {
+  const { sentences, rest } = splitSentences(turn.buffer, flush);
+  turn.buffer = rest;
+  for (const raw of sentences) {
+    // Track the cleaned text, since word-boundary indexes refer to what was actually spoken.
+    const sentence = stripMarkdown(raw);
+    if (!sentence) continue;
+    turn.queued++;
+    speak(sentence, {
+      onStart() {
+        if (turn.cancelled) return;
+        turn.current = sentence;
+        turn.currentChar = 0;
+        pauseRecognitionForSpeech();
+        setState("speaking");
+        orb.pulse(0.5);
+      },
+      onBoundary(charIndex) {
+        if (turn.cancelled) return;
+        turn.currentChar = charIndex;
+        orb.pulse(0.6);
+      },
+      onEnd(completed) {
+        if (turn.cancelled) return;
+        turn.queued--;
+        if (completed) turn.spoken.push(sentence);
+        turn.current = "";
+        turn.currentChar = 0;
+        maybeFinishReply(turn);
+      },
+    });
+  }
+}
+
+function maybeFinishReply(turn) {
+  if (turn.cancelled || !turn.streamDone || turn.queued > 0 || app.turn !== turn) return;
+  completeReply(turn);
+}
+
+/** The reply played to the end: store the exchange and clear the user's pending text. */
+function completeReply(turn) {
+  app.turn = null;
+  const reply = stripMarkdown(turn.fullText);
+  if (reply) {
+    app.history.push({ role: "user", content: turn.sentText });
+    app.history.push({ role: "assistant", content: reply });
+  }
+  // Show the user's line above the reply in the chat log.
+  if (turn.bubble) {
+    const u = makeBubble("user", turn.sentText);
+    ui.chatLog.insertBefore(u, turn.bubble);
+  } else {
+    addChatMessage("user", turn.sentText);
+  }
+  updateChatCount();
+
+  clearPendingUserText();
+  app.heardBeforeInterrupt = "";
+  resumeRecognitionAfterSpeech();
+  setState(app.muted ? "idle" : "listening");
+}
+
+function clearPendingUserText() {
+  app.carried = "";
+  app.sessionFinal = "";
+  app.sessionInterim = "";
+  // Results already counted stay in the live recognition session; skip them from now on.
+  app.resultOffset = app.lastResultCount;
+  renderTranscript();
+}
+
+const APOLOGIES = {
+  network: "Sorry, I couldn't reach the server. Please check your connection and say that again.",
+  server: "Sorry, something went wrong on my side. Please say that again.",
+  rate_limit: "Sorry, I'm getting too many requests right now. Give me a moment and try again.",
+  auth: "Sorry, the server's Gemini API key isn't working. Please check the server settings.",
+  model: "Sorry, that model isn't available. Please pick another one in settings.",
+  refusal: "Sorry, I can't help with that one. Try asking another way.",
+  empty: "Sorry, I didn't get an answer that time. Please say that again.",
+  default: "Sorry, I couldn't get an answer just now. Please say that again.",
+};
+
+/** Network or API failure: short spoken apology, then back to listening. */
+function failReply(turn, err) {
+  if (app.turn !== turn) return;
+  app.turn = null;
+  turn.cancelled = true;
+  tts.cancel();
+  if (turn.bubble) turn.bubble.remove();
+
+  const code = err instanceof TypeError ? "network" : (err.code || "default");
+  console.warn("Reply failed:", code, err.message);
+  addChatMessage("error", err.message || "Request failed");
+
+  // Drop the failed text so it isn't merged into the next attempt twice; the apology asks them to repeat it.
+  clearPendingUserText();
+  app.heardBeforeInterrupt = "";
+
+  const apology = APOLOGIES[code] || APOLOGIES.default;
+  pauseRecognitionForSpeech();
+  setState("speaking");
+  speak(apology, {
+    onBoundary() { orb.pulse(0.5); },
+    onEnd() {
+      if (app.turn) return; // they started a new turn meanwhile
+      resumeRecognitionAfterSpeech();
+      setState(app.muted ? "idle" : "listening");
+    },
+  });
+}
+
+/* ==========================================================================
+   Chat log
+   ========================================================================== */
+function makeBubble(role, text, { interrupted = false } = {}) {
+  const div = document.createElement("div");
+  div.className = `msg ${role}${interrupted ? " interrupted" : ""}`;
+  div.textContent = text;
+  return div;
+}
+function addChatMessage(role, text, opts) {
+  ui.chatEmpty.hidden = true;
+  const b = makeBubble(role, text, opts);
+  ui.chatLog.append(b);
+  ui.chatLog.scrollTop = ui.chatLog.scrollHeight;
+  updateChatCount();
+  return b;
+}
+function updateChatCount() {
+  const n = ui.chatLog.querySelectorAll(".msg.user, .msg.assistant").length;
+  ui.chatCount.textContent = `${n} message${n === 1 ? "" : "s"}`;
+}
+
+/* ==========================================================================
+   Microphone level (orb input)
+   ========================================================================== */
+const analyser = {
+  active: false,
+  stream: null,
+  ctx: null,
+  node: null,
+  data: null,
+  async init() {
+    this.stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+    this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = this.ctx.createMediaStreamSource(this.stream);
+    this.node = this.ctx.createAnalyser();
+    this.node.fftSize = 1024;
+    this.node.smoothingTimeConstant = 0.6;
+    this.data = new Float32Array(this.node.fftSize);
+    src.connect(this.node);
+    this.active = true;
+  },
+  /** 0..1 loudness from the time-domain RMS. */
+  level() {
+    if (!this.active || app.muted) return 0;
+    this.node.getFloatTimeDomainData(this.data);
+    let sum = 0;
+    for (let i = 0; i < this.data.length; i++) sum += this.data[i] * this.data[i];
+    const rms = Math.sqrt(sum / this.data.length);
+    return clamp((rms - 0.008) * 9);
+  },
+  release() {
+    this.active = false;
+    if (this.stream) this.stream.getTracks().forEach((t) => t.stop());
+    if (this.ctx) this.ctx.close().catch(() => {});
+    this.stream = this.ctx = this.node = null;
+  },
+};
+
+/** Fallback level when the analyser isn't available: bumps on each speech result. */
+const mic = {
+  synthetic: 0,
+  syntheticBump() { this.synthetic = Math.min(1, this.synthetic + 0.55); },
+  level(dt) {
+    if (analyser.active) return analyser.level();
+    this.synthetic *= Math.exp(-dt / 260);
+    return app.muted ? 0 : this.synthetic;
+  },
+};
+
+/* ==========================================================================
+   Orb renderer (canvas, requestAnimationFrame)
+   ========================================================================== */
+const orb = (() => {
+  const canvas = ui.canvas;
+  const ctx = canvas.getContext("2d");
+  let W = 0, H = 0, dpr = 1, baseR = 80;
+  let state = "idle";
+  let last = performance.now();
+  let t = 0;
+
+  // Animated values. Each frame `cur` eases toward `tgt`, so state changes glide (~400 ms).
+  const cur = { scale: 1, glow: 0.45, morph: 0.015, spin: 0.15, cyan: 0, shimmer: 0, bright: 0.85 };
+  const tgt = { ...cur };
+  let micLevel = 0;      // smoothed mic level
+  let speakEnergy = 0;   // decays after each word boundary
+  let lastBoundary = 0;
+  let angle = 0;
+  const ripples = [];
+  let rippleCooldown = 0;
+
+  /* 1-D smooth value noise, for organic motion. */
+  const perm = new Float32Array(256).map(() => Math.random());
+  function noise(x) {
+    const i = Math.floor(x), f = x - i;
+    const a = perm[i & 255], b = perm[(i + 1) & 255];
+    const u = f * f * (3 - 2 * f);
+    return a + (b - a) * u; // 0..1
+  }
+
+  function resize() {
+    const rect = canvas.getBoundingClientRect();
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = Math.max(1, Math.round(rect.width * dpr));
+    H = Math.max(1, Math.round(rect.height * dpr));
+    canvas.width = W;
+    canvas.height = H;
+    baseR = Math.min(W, H) / 2.3 / 2; // orb diameter = canvas / 2.3
+  }
+  new ResizeObserver(resize).observe(canvas);
+
+  function ease(dt, tau) { return 1 - Math.exp(-dt / tau); }
+
+  function frame(now) {
+    const dt = Math.min(64, now - last);
+    last = now;
+    t += dt / 1000;
+    const motion = reducedMotion.matches ? 0.3 : 1;
+
+    // ---- inputs ----
+    const rawLevel = mic.level(dt);
+    micLevel += (rawLevel - micLevel) * ease(dt, rawLevel > micLevel ? 60 : 160);
+    speakEnergy *= Math.exp(-dt / 200);
+    // Voices without word-boundary events (many Chrome network voices): fake a syllable rhythm.
+    if (state === "speaking" && now - lastBoundary > 600) {
+      const syll = Math.max(0, noise(t * 3.6) - 0.35) * 1.4;
+      speakEnergy = Math.max(speakEnergy, syll * 0.8);
+    }
+
+    // ---- per-state targets ----
+    switch (state) {
+      case "idle":
+        tgt.scale = 1 + 0.02 + 0.02 * Math.sin((t * Math.PI * 2) / 4) * motion; // 1.00 -> 1.04 over 4 s
+        tgt.glow = 0.4; tgt.morph = 0.012; tgt.spin = 0.12; tgt.cyan = 0; tgt.shimmer = 0; tgt.bright = 0.75;
+        break;
+      case "listening":
+        tgt.scale = 1 + micLevel * 0.32 * motion;
+        tgt.glow = 0.55 + micLevel * 0.45; tgt.morph = 0.02 + micLevel * 0.05 * motion; tgt.spin = 0.25;
+        tgt.cyan = 0; tgt.shimmer = 0; tgt.bright = 0.95;
+        break;
+      case "waiting":
+        tgt.scale = 0.97 + micLevel * 0.1 * motion;
+        tgt.glow = 0.5; tgt.morph = 0.018; tgt.spin = 0.2; tgt.cyan = 0.15; tgt.shimmer = 1; tgt.bright = 0.9;
+        break;
+      case "thinking":
+        tgt.scale = 0.93 + 0.03 * Math.sin(t * 2.4) * motion;
+        tgt.glow = 0.5 + 0.18 * (0.5 + 0.5 * Math.sin(t * 2.4));
+        tgt.morph = 0.06 * motion; tgt.spin = 1.4 * motion; tgt.cyan = 0.75; tgt.shimmer = 0.4; tgt.bright = 0.9;
+        break;
+      case "speaking": {
+        const n = noise(t * 1.7) - 0.5;
+        tgt.scale = 1 + (speakEnergy * 0.16 + n * 0.05) * motion;
+        tgt.glow = 0.6 + speakEnergy * 0.4; tgt.morph = (0.025 + speakEnergy * 0.04) * motion;
+        tgt.spin = 0.45; tgt.cyan = 0.1; tgt.shimmer = 0; tgt.bright = 1;
+        break;
+      }
+    }
+    const k = ease(dt, state === "listening" || state === "speaking" ? 70 : 130);
+    for (const key in cur) cur[key] += (tgt[key] - cur[key]) * k;
+    angle += cur.spin * dt / 1000;
+
+    // ---- ripples when the user is loud ----
+    rippleCooldown -= dt;
+    if (state === "listening" && micLevel > 0.35 && rippleCooldown <= 0 && !reducedMotion.matches) {
+      ripples.push({ r: baseR * cur.scale, a: 0.35 * micLevel + 0.1 });
+      rippleCooldown = 320;
+    }
+
+    draw(dt);
+    requestAnimationFrame(frame);
+  }
+
+  function mix(c1, c2, m) {
+    return [0, 1, 2].map((i) => Math.round(c1[i] + (c2[i] - c1[i]) * m));
+  }
+  const LIME = [50, 205, 50], CYAN = [0, 194, 209], DEEP = [8, 40, 12], DEEP_C = [2, 32, 40];
+
+  function draw(dt) {
+    const cx = W / 2, cy = H / 2;
+    const R = baseR * cur.scale;
+    ctx.clearRect(0, 0, W, H);
+
+    const accent = mix(LIME, CYAN, cur.cyan);
+    const deep = mix(DEEP, DEEP_C, cur.cyan);
+    const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+
+    // Outer glow
+    const glow = ctx.createRadialGradient(cx, cy, R * 0.6, cx, cy, R * 2.1);
+    glow.addColorStop(0, rgba(accent, 0.32 * cur.glow));
+    glow.addColorStop(0.45, rgba(accent, 0.1 * cur.glow));
+    glow.addColorStop(1, rgba(accent, 0));
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, H);
+
+    // Ripples
+    for (let i = ripples.length - 1; i >= 0; i--) {
+      const rp = ripples[i];
+      rp.r += (dt / 1000) * baseR * 0.9;
+      rp.a *= Math.exp(-dt / 420);
+      if (rp.a < 0.01 || rp.r > baseR * 2.2) { ripples.splice(i, 1); continue; }
+      ctx.beginPath();
+      ctx.arc(cx, cy, rp.r, 0, Math.PI * 2);
+      ctx.strokeStyle = rgba(accent, rp.a);
+      ctx.lineWidth = 2 * dpr;
+      ctx.stroke();
+    }
+
+    // Body: a softly deformed circle
+    ctx.beginPath();
+    const steps = 96;
+    for (let i = 0; i <= steps; i++) {
+      const th = (i / steps) * Math.PI * 2;
+      const d =
+        Math.sin(3 * th + t * 1.3 + angle) * 0.5 +
+        Math.sin(5 * th - t * 0.9) * 0.3 +
+        Math.sin(2 * th + t * 0.6 - angle) * 0.2;
+      const r = R * (1 + cur.morph * d);
+      const x = cx + Math.cos(th) * r, y = cy + Math.sin(th) * r;
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    }
+    ctx.closePath();
+
+    // Light source orbits slowly (fast while thinking)
+    const lx = cx + Math.cos(angle) * R * 0.35, ly = cy + Math.sin(angle) * R * 0.35 - R * 0.15;
+    const body = ctx.createRadialGradient(lx, ly, R * 0.05, cx, cy, R * 1.05);
+    body.addColorStop(0, `rgba(255,255,255,${cur.bright})`);
+    body.addColorStop(0.28, rgba(mix([235, 255, 235], [225, 252, 255], cur.cyan), 0.95));
+    body.addColorStop(0.62, rgba(accent, 0.95));
+    body.addColorStop(1, rgba(deep, 1));
+    ctx.fillStyle = body;
+    ctx.fill();
+
+    // Inner sheen / shimmer: a second, counter-rotating highlight
+    ctx.save();
+    ctx.clip();
+    const sa = -angle * 1.6 + t * 0.4;
+    const sx = cx + Math.cos(sa) * R * 0.5, sy = cy + Math.sin(sa) * R * 0.5;
+    const sheen = ctx.createRadialGradient(sx, sy, 0, sx, sy, R * 0.9);
+    const shimmerA = 0.18 + cur.shimmer * 0.12 * (0.5 + 0.5 * Math.sin(t * 2.2));
+    sheen.addColorStop(0, `rgba(255,255,255,${shimmerA})`);
+    sheen.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = sheen;
+    ctx.fillRect(cx - R * 1.2, cy - R * 1.2, R * 2.4, R * 2.4);
+    // Rim light
+    ctx.lineWidth = 1.5 * dpr;
+    ctx.strokeStyle = `rgba(255,255,255,${0.12 + cur.glow * 0.1})`;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  requestAnimationFrame((n) => { last = n; requestAnimationFrame(frame); });
+
+  return {
+    setState(s) { state = s; },
+    /** A word was spoken: kick the speaking pulse. */
+    pulse(amount) {
+      lastBoundary = performance.now();
+      speakEnergy = Math.min(1, speakEnergy + amount);
+    },
+  };
+})();
+
+/* ==========================================================================
+   Session lifecycle
+   ========================================================================== */
+let wakeLock = null;
+async function keepScreenOn() {
+  try {
+    if ("wakeLock" in navigator && document.visibilityState === "visible") {
+      wakeLock = await navigator.wakeLock.request("screen");
+    }
+  } catch { /* not critical */ }
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && app.sessionOn) {
+    keepScreenOn();
+    if (analyser.ctx && analyser.ctx.state === "suspended") analyser.ctx.resume();
+    startRecognition();
+  }
+});
+
+function checkSupport() {
+  if (!SR) return "This browser doesn't support speech recognition. Please open this page in Google Chrome on a computer or Android phone.";
+  if (!("speechSynthesis" in window)) return "This browser can't speak out loud. Please use Google Chrome.";
+  if (!window.isSecureContext) return "The microphone only works over HTTPS or on localhost. Open the https:// address the server printed.";
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return "This browser can't access the microphone. Please use Google Chrome.";
+  return "";
+}
+
+async function startSession() {
+  ui.startNotice.textContent = "";
+  const problem = checkSupport();
+  if (problem) { ui.startNotice.textContent = problem; return; }
+
+  ui.startBtn.disabled = true;
+  tts.prime(); // must happen inside the tap
+
+  try {
+    await analyser.init();
+  } catch (err) {
+    ui.startBtn.disabled = false;
+    if (err.name === "NotAllowedError" || err.name === "SecurityError") {
+      ui.startNotice.textContent =
+        "I need your microphone to hear you. Tap the lock or tune icon next to the address bar, allow the Microphone, then tap start again.";
+    } else if (err.name === "NotFoundError" || err.name === "OverconstrainedError") {
+      ui.startNotice.textContent = "No microphone was found. Plug one in and try again.";
+    } else if (err.name === "NotReadableError") {
+      ui.startNotice.textContent = "Your microphone is busy in another app. Close it and try again.";
+    } else {
+      ui.startNotice.textContent = `Couldn't open the microphone (${err.name}).`;
+    }
+    return;
+  }
+
+  if (!recognition) recognition = createRecognition();
+  rec.fatal = false;
+  rec.pausedForSpeech = false;
+  rec.restartDelay = 250;
+  app.sessionOn = true;
+  app.muted = false;
+  syncMicButton();
+
+  ui.start.classList.add("gone");
+  ui.app.removeAttribute("aria-hidden");
+  ui.startBtn.disabled = false;
+  keepScreenOn();
+  setState("listening");
+  startRecognition();
+}
+
+/** End the session. With `message`, show it on the start screen (used for fatal errors). */
+function endSession(message) {
+  interrupt("end");
+  clearSilenceTimer();
+  app.sessionOn = false;
+  stopRecognition();
+  analyser.release();
+  tts.cancel();
+  if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+
+  app.history = [];
+  app.heardBeforeInterrupt = "";
+  app.carried = app.sessionFinal = app.sessionInterim = "";
+  app.resultOffset = app.lastResultCount = 0;
+  ui.chatLog.querySelectorAll(".msg").forEach((m) => m.remove());
+  ui.chatEmpty.hidden = false;
+  updateChatCount();
+  renderTranscript();
+  closeChat();
+  closeSettings();
+
+  setState("idle");
+  updatePill();
+  ui.app.setAttribute("aria-hidden", "true");
+  ui.start.classList.remove("gone");
+  ui.startText.textContent = "Session ended. Tap below whenever you want to talk again.";
+  ui.startNotice.textContent = message || "";
+}
+
+/* ---------- Controls ---------- */
+function syncMicButton() {
+  ui.micBtn.setAttribute("aria-pressed", String(app.muted));
+  ui.micBtn.setAttribute("aria-label", app.muted ? "Unmute microphone" : "Mute microphone");
+}
+
+function toggleMute() {
+  app.muted = !app.muted;
+  syncMicButton();
+  updatePill();
+  if (app.muted) {
+    clearSilenceTimer();
+    stopRecognition();
+    if (!app.turn) setState("idle");
+    setStatus("Muted");
+  } else {
+    rec.restartDelay = 250;
+    startRecognition();
+    if (!app.turn) {
+      setState("listening");
+      // Words said before muting: answer them after the usual pause.
+      if (pendingText()) armSilenceTimer();
+    }
+    setStatus(STATUS[app.state]);
+  }
+}
+
+function onOrbTap() {
+  if (app.turn || app.state === "speaking") {
+    interrupt("tap");
+    tts.cancel();
+  } else if (app.muted) {
+    toggleMute();
+  }
+}
+
+function openChat() {
+  ui.chatPanel.classList.add("open");
+  ui.chatPanel.setAttribute("aria-hidden", "false");
+  ui.scrim.classList.add("open");
+  ui.chatBtn.setAttribute("aria-expanded", "true");
+  ui.chatBtn.setAttribute("aria-label", "Hide conversation");
+  ui.chatLog.scrollTop = ui.chatLog.scrollHeight;
+}
+function closeChat() {
+  ui.chatPanel.classList.remove("open");
+  ui.chatPanel.setAttribute("aria-hidden", "true");
+  ui.chatBtn.setAttribute("aria-expanded", "false");
+  ui.chatBtn.setAttribute("aria-label", "Show conversation");
+  if (!ui.settings.classList.contains("open")) ui.scrim.classList.remove("open");
+}
+function openSettings() {
+  ui.settings.classList.add("open");
+  ui.settings.setAttribute("aria-hidden", "false");
+  ui.settingsBtn.setAttribute("aria-expanded", "true");
+  ui.scrim.classList.add("open");
+}
+function closeSettings() {
+  ui.settings.classList.remove("open");
+  ui.settings.setAttribute("aria-hidden", "true");
+  ui.settingsBtn.setAttribute("aria-expanded", "false");
+  if (!ui.chatPanel.classList.contains("open")) ui.scrim.classList.remove("open");
+}
+
+ui.startBtn.addEventListener("click", startSession);
+ui.micBtn.addEventListener("click", toggleMute);
+ui.endBtn.addEventListener("click", () => endSession());
+ui.chatBtn.addEventListener("click", () => (ui.chatPanel.classList.contains("open") ? closeChat() : openChat()));
+ui.chatClose.addEventListener("click", closeChat);
+ui.settingsBtn.addEventListener("click", openSettings);
+ui.settingsClose.addEventListener("click", closeSettings);
+ui.scrim.addEventListener("click", () => { closeChat(); closeSettings(); });
+ui.orbWrap.addEventListener("click", onOrbTap);
+ui.orbWrap.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOrbTap(); } });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeChat(); closeSettings(); } });
+
+/* ==========================================================================
+   Settings UI
+   ========================================================================== */
+function initSettingsUI() {
+  ui.silenceInput.value = settings.silenceMs;
+  ui.silenceValue.textContent = `${settings.silenceMs} ms`;
+  ui.silenceInput.addEventListener("input", () => {
+    settings.silenceMs = Number(ui.silenceInput.value);
+    ui.silenceValue.textContent = `${settings.silenceMs} ms`;
+    saveSettings();
+  });
+
+  ui.rateInput.value = settings.rate;
+  ui.rateValue.textContent = `${Number(settings.rate).toFixed(2)}×`;
+  tts.setRate(settings.rate);
+  ui.rateInput.addEventListener("input", () => {
+    settings.rate = Number(ui.rateInput.value);
+    ui.rateValue.textContent = `${settings.rate.toFixed(2)}×`;
+    tts.setRate(settings.rate);
+    saveSettings();
+  });
+
+  ui.headphonesInput.checked = !!settings.headphones;
+  ui.headphonesInput.addEventListener("change", () => {
+    settings.headphones = ui.headphonesInput.checked;
+    saveSettings();
+    if (settings.headphones) resumeRecognitionAfterSpeech();
+    else if (app.state === "speaking") pauseRecognitionForSpeech();
+  });
+
+  ui.voiceSelect.addEventListener("change", () => {
+    settings.voiceURI = ui.voiceSelect.value;
+    saveSettings();
+    applyVoice();
+  });
+  ui.modelSelect.addEventListener("change", () => {
+    settings.model = ui.modelSelect.value;
+    saveSettings();
+  });
+
+  populateVoices();
+  if ("speechSynthesis" in window) speechSynthesis.addEventListener("voiceschanged", populateVoices);
+  loadModels();
+}
+
+function populateVoices() {
+  if (!("speechSynthesis" in window)) return;
+  const voices = speechSynthesis.getVoices();
+  if (!voices.length) return;
+  const lang = (navigator.language || "en").slice(0, 2).toLowerCase();
+  const sorted = [...voices].sort((a, b) => {
+    const am = a.lang.toLowerCase().startsWith(lang) ? 0 : 1;
+    const bm = b.lang.toLowerCase().startsWith(lang) ? 0 : 1;
+    return am - bm || a.name.localeCompare(b.name);
+  });
+  ui.voiceSelect.textContent = "";
+  ui.voiceSelect.append(new Option("System default", ""));
+  for (const v of sorted) ui.voiceSelect.append(new Option(`${v.name} (${v.lang})`, v.voiceURI));
+  ui.voiceSelect.value = voices.some((v) => v.voiceURI === settings.voiceURI) ? settings.voiceURI : "";
+  applyVoice();
+}
+
+function applyVoice() {
+  const v = speechSynthesis.getVoices().find((x) => x.voiceURI === settings.voiceURI);
+  tts.setVoice(v || null);
+}
+
+async function loadModels() {
+  try {
+    const res = await fetch("/api/config");
+    const cfg = await res.json();
+    ui.modelSelect.textContent = "";
+    for (const m of cfg.models) ui.modelSelect.append(new Option(m.label, m.id));
+    const valid = cfg.models.some((m) => m.id === settings.model);
+    settings.model = valid ? settings.model : cfg.defaultModel;
+    ui.modelSelect.value = settings.model;
+  } catch {
+    ui.modelSelect.append(new Option("Server default", ""));
+  }
+}
+
+/* ---------- Boot ---------- */
+initSettingsUI();
+updatePill();
+const unsupported = checkSupport();
+if (unsupported) {
+  ui.startNotice.textContent = unsupported;
+  if (!SR || !("speechSynthesis" in window)) ui.startBtn.disabled = true;
+}
+</script>
+</body>
+</html>

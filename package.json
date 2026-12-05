@@ -1,0 +1,21 @@
+{
+  "name": "live-voice-assistant",
+  "version": "1.0.0",
+  "description": "Hands-free, full-screen voice assistant for Chrome. Gemini writes the text; Chrome listens and speaks.",
+  "main": "server.js",
+  "private": true,
+  "type": "commonjs",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "@google/genai": "^2.32.0",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "selfsigned": "^5.5.0"
+  }
+}

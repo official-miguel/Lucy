@@ -40,10 +40,41 @@ const HOST = process.env.HOST || "0.0.0.0";
  * Used only if the live model list can't be fetched from Google at startup.
  * Override with GEMINI_MODELS=comma,separated,ids in .env.
  */
-const FALLBACK_MODELS = (process.env.GEMINI_MODELS || "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.5-flash,gemini-3-flash-preview")
+const FALLBACK_MODELS = (process.env.GEMINI_MODELS || "gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemini-3.5-flash,gemini-3-flash-preview")
   .split(",")
   .map((s) => s.trim())
   .filter(Boolean);
+
+/**
+ * Preferred default models, fastest first (measured time to first word, Dec 2026:
+ * 3.1 Flash Lite ~1.4-2 s, 3.5 Flash Lite ~2.5-4 s). DEFAULT_MODEL in .env wins over this.
+ */
+const FAST_DEFAULTS = ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"];
+
+/**
+ * Text-to-speech: Gemini's natural voices, for the "Gemini voice" option.
+ * Tried in order; the next is used if one is busy or out of quota.
+ */
+const TTS_MODELS = (process.env.TTS_MODELS || "gemini-3.8-flash-lite-tts,gemini-3.8-flash-tts,gemini-3.1-flash-tts-preview")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+/** A selection of Gemini's prebuilt voices, with a short description of each. */
+const TTS_VOICES = [
+  { id: "Kore", label: "Kore (calm, female)" },
+  { id: "Aoede", label: "Aoede (breezy, female)" },
+  { id: "Sulafat", label: "Sulafat (warm, female)" },
+  { id: "Leda", label: "Leda (youthful, female)" },
+  { id: "Zephyr", label: "Zephyr (bright, female)" },
+  { id: "Puck", label: "Puck (upbeat, male)" },
+  { id: "Charon", label: "Charon (informative, male)" },
+  { id: "Achird", label: "Achird (friendly, male)" },
+  { id: "Orus", label: "Orus (firm, male)" },
+  { id: "Fenrir", label: "Fenrir (excitable, male)" },
+];
+const TTS_VOICE_IDS = new Set(TTS_VOICES.map((v) => v.id));
+const MAX_TTS_CHARS = 1500;
 
 /** Optional override for Gemini 3+ thinking depth: MINIMAL | LOW | MEDIUM | HIGH. */
 const THINKING_LEVEL = ["MINIMAL", "LOW", "MEDIUM", "HIGH"].includes((process.env.THINKING_LEVEL || "").toUpperCase())
@@ -123,7 +154,83 @@ app.get("/", (req, res) => {
 /** Lets the page build its model dropdown. */
 app.get("/api/config", async (req, res) => {
   await ensureModels();
-  res.json({ models: MODELS, defaultModel: DEFAULT_MODEL, ready: HAS_KEY });
+  res.json({ models: MODELS, defaultModel: DEFAULT_MODEL, ready: HAS_KEY, ttsVoices: HAS_KEY ? TTS_VOICES : [] });
+});
+
+/**
+ * Reads text aloud with a natural Gemini voice.
+ *   POST /api/tts { text, voice }  ->  raw audio, 16-bit little-endian PCM, mono
+ * The sample rate is in the X-Sample-Rate header. Audio is streamed as Gemini
+ * produces it, so the browser can start playing before the whole clip exists.
+ */
+app.post("/api/tts", async (req, res) => {
+  if (!HAS_KEY) {
+    res.status(503).json({ error: "no key" });
+    return;
+  }
+  const text = typeof req.body?.text === "string" ? req.body.text.trim().slice(0, MAX_TTS_CHARS) : "";
+  const voice = TTS_VOICE_IDS.has(req.body?.voice) ? req.body.voice : "Kore";
+  if (!text) {
+    res.status(400).json({ error: "text is required" });
+    return;
+  }
+
+  const abort = new AbortController();
+  res.on("close", () => {
+    if (!res.writableEnded) abort.abort();
+  });
+
+  let lastErr = null;
+  for (const model of TTS_MODELS) {
+    let sentAudio = false;
+    try {
+      const stream = await ai.models.generateContentStream({
+        model,
+        contents: [{ role: "user", parts: [{ text }] }],
+        config: {
+          responseModalities: ["AUDIO"],
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
+          abortSignal: abort.signal,
+        },
+      });
+      for await (const chunk of stream) {
+        if (abort.signal.aborted) return;
+        for (const part of chunk.candidates?.[0]?.content?.parts ?? []) {
+          const data = part.inlineData?.data;
+          if (!data) continue;
+          if (!res.headersSent) {
+            const rate = /rate=(\d+)/i.exec(part.inlineData.mimeType || "")?.[1] || "24000";
+            res.writeHead(200, {
+              "Content-Type": "application/octet-stream",
+              "Cache-Control": "no-store",
+              "X-Sample-Rate": rate,
+              "X-Accel-Buffering": "no",
+            });
+          }
+          sentAudio = true;
+          res.write(Buffer.from(data, "base64"));
+        }
+      }
+      if (sentAudio) {
+        res.end();
+        return;
+      }
+      lastErr = new Error(`${model} returned no audio`);
+    } catch (err) {
+      if (abort.signal.aborted) return;
+      if (sentAudio) {
+        // Part of the clip already went out; end it rather than splice in another voice.
+        res.end();
+        return;
+      }
+      lastErr = err;
+      if (!isRetryable(err) && !(err instanceof ApiError && err.status === 400)) break;
+      console.warn(`[tts] ${model}: ${shortReason(err)}; trying the next voice model`);
+    }
+  }
+  console.error(`[tts] failed: ${shortReason(lastErr)}`);
+  if (!res.headersSent) res.status(502).json({ error: describeError(lastErr).code });
+  else res.end();
 });
 
 app.post("/api/chat", async (req, res) => {
@@ -133,7 +240,8 @@ app.post("/api/chat", async (req, res) => {
     res.end(`data: ${JSON.stringify({ type: "error", code: "auth", message: "The server has no GEMINI_API_KEY set." })}\n\n`);
     return;
   }
-  await ensureModels();
+  // Refresh the model list in the background; never make a reply wait for it.
+  ensureModels();
 
   // ---- 1. Validate input -------------------------------------------------
   const model = MODELS.some((m) => m.id === req.body?.model) ? req.body.model : DEFAULT_MODEL;
@@ -452,6 +560,8 @@ function versionOf(id) {
  */
 function pickDefault(ids) {
   if (ids.includes(process.env.DEFAULT_MODEL)) return process.env.DEFAULT_MODEL;
+  const fast = FAST_DEFAULTS.find((id) => ids.includes(id));
+  if (fast) return fast;
   return (
     ids.find((id) => /-flash-lite$/.test(id)) ||
     ids.find((id) => /-flash$/.test(id)) ||

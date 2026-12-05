@@ -90,8 +90,16 @@ runs `server.js` as a function, and provides HTTPS (so the mic works on phones).
 
 ## Settings (gear icon)
 
-- **Silence before replying** 500–2500 ms.
-- **Voice** and **Speech rate** for Chrome's built-in voices.
+- **Silence before replying** 500–2500 ms (default 800 ms).
+- **Voice**:
+  - *Auto* (default) uses your browser's natural voice if it has one (Edge's
+    "Microsoft … Online (Natural)" voices are excellent and start instantly), otherwise
+    a Gemini voice.
+  - *Gemini voices* (Kore, Sulafat, Puck, …) sound the most human. They're streamed
+    from Gemini's text-to-speech and start about a second later. If one is busy or out
+    of quota, that reply falls back to the browser voice.
+  - *Browser voices* start instantly; ★ marks natural ones.
+- **Speech rate** for browser voices.
 - **Using headphones**. Off (default): the mic pauses while the assistant talks so
   it doesn't hear itself; tap the orb to interrupt. On: the mic stays open, so you
   can interrupt just by talking.

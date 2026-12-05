@@ -408,11 +408,13 @@ input[type="range"] { width: 100%; accent-color: var(--lime); height: 28px; }
   <div class="field">
     <label for="voiceSelect">Voice</label>
     <select id="voiceSelect"></select>
+    <span class="hint" id="voiceHint"></span>
   </div>
 
   <div class="field">
     <label for="rateInput">Speech rate <span class="value" id="rateValue"></span></label>
     <input type="range" id="rateInput" min="0.7" max="1.6" step="0.05" />
+    <span class="hint">Applies to browser voices.</span>
   </div>
 
   <div class="field">
@@ -457,9 +459,17 @@ const joinText = (...parts) => parts.map((p) => (p || "").trim()).filter(Boolean
    ========================================================================== */
 const SETTINGS_KEY = "voice-assistant-settings-v1";
 const settings = Object.assign(
-  { silenceMs: 1000, voiceURI: "", rate: 1.05, headphones: false, model: "" },
+  { silenceMs: 800, voiceURI: "", rate: 1.05, headphones: false, model: "", version: 2 },
   safeParse(localStorage.getItem(SETTINGS_KEY))
 );
+// Settings saved by the first version: pick up the faster defaults
+// (shorter pause, server's fastest model) without touching choices made since.
+if (!settings.version || settings.version < 2) {
+  if (settings.silenceMs === 1000) settings.silenceMs = 800;
+  settings.model = "";
+  settings.version = 2;
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+}
 function saveSettings() { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); }
 function safeParse(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
 
@@ -604,9 +614,222 @@ function createBrowserTTS() {
     },
   };
 }
-const tts = createBrowserTTS();
+/* --------------------------------------------------------------------------
+   Gemini voice engine: natural cloud voices, same interface as above.
+   Audio streams from /api/tts as raw 16-bit PCM and is scheduled with the Web
+   Audio API as it arrives. To start talking sooner, the first sentence of a
+   reply is sent on its own; everything queued after that goes in one batch.
+   If a request fails before any audio plays, those sentences fall back to the
+   browser voice so the assistant never goes silent.
+   -------------------------------------------------------------------------- */
+function createGeminiTTS(fallbackEngine, onFallback) {
+  const CHARS_PER_SEC = 14;   // rough speaking speed, to time per-sentence events
+  let ctx = null, analyser = null, levelData = null;
+  let voice = "Kore";
+  let gen = 0;                // bumped on cancel; stale async work checks it
+  let playHead = 0;           // AudioContext time where the next audio starts
+  let fetching = false;
+  let groupsStarted = 0;      // requests since the engine was last idle
+  let waiting = [];           // queued sentences not yet requested
+  const live = new Set();     // sentences not yet finished
+  const sources = new Set();
+  const timers = new Set();
+  const controllers = new Set();
 
-/** speak(sentence): the one call the rest of the app uses. Swap `tts` to change engines. */
+  function ensureCtx() {
+    if (!ctx) {
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      levelData = new Float32Array(analyser.fftSize);
+      analyser.connect(ctx.destination);
+    }
+    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+  }
+  function later(fn, ms) {
+    const id = setTimeout(() => { timers.delete(id); fn(); }, Math.max(0, ms));
+    timers.add(id);
+  }
+  function endItem(it, completed) {
+    if (it.ended) return;
+    it.ended = true;
+    live.delete(it);
+    it.h.onEnd && it.h.onEnd(completed);
+    if (!live.size && !fetching && !waiting.length) groupsStarted = 0;
+  }
+  function msUntil(t) { return (t - ctx.currentTime) * 1000; }
+
+  function pump() {
+    if (fetching || !waiting.length) return;
+    const batch = groupsStarted === 0 ? waiting.splice(0, 1) : waiting.splice(0);
+    groupsStarted++;
+    playGroup(batch);
+  }
+
+  /** Fires onStart/onBoundary for each sentence at its estimated time in the clip. */
+  function scheduleSentences(items, startAt, myGen) {
+    let offset = 0;
+    items.forEach((it, i) => {
+      const startMs = msUntil(startAt + offset);
+      later(() => {
+        if (myGen !== gen || it.ended) return;
+        if (i > 0) endItem(items[i - 1], true);
+        it.startedAt = performance.now();
+        it.h.onStart && it.h.onStart();
+      }, startMs);
+      offset += it.text.length / CHARS_PER_SEC;
+    });
+    // Word-ish boundaries every 200 ms for the orb and the "what was heard" tracking.
+    const tick = () => {
+      if (myGen !== gen) return;
+      const current = items.find((it) => it.startedAt && !it.ended);
+      if (current) {
+        const chars = Math.floor(((performance.now() - current.startedAt) / 1000) * CHARS_PER_SEC);
+        const idx = current.text.lastIndexOf(" ", Math.min(chars, current.text.length));
+        current.h.onBoundary && current.h.onBoundary(Math.max(0, idx));
+      }
+      if (items.some((it) => !it.ended)) later(tick, 200);
+    };
+    later(tick, msUntil(startAt) + 200);
+  }
+
+  async function playGroup(items) {
+    const myGen = gen;
+    fetching = true;
+    const ctrl = new AbortController();
+    controllers.add(ctrl);
+    let started = false;
+    let leftover = null;
+    try {
+      const res = await fetch("/api/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: items.map((it) => it.text).join(" "), voice }),
+        signal: ctrl.signal,
+      });
+      if (!res.ok || !res.body) throw new Error(`voice request failed (${res.status})`);
+      const rate = Number(res.headers.get("X-Sample-Rate")) || 24000;
+      const reader = res.body.getReader();
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (myGen !== gen) return;
+        if (done) break;
+        // Keep 16-bit samples whole across network chunks.
+        let bytes = value;
+        if (leftover) {
+          const merged = new Uint8Array(leftover.length + bytes.length);
+          merged.set(leftover);
+          merged.set(bytes, leftover.length);
+          bytes = merged;
+          leftover = null;
+        }
+        if (bytes.length % 2) { leftover = bytes.slice(-1); bytes = bytes.slice(0, -1); }
+        if (!bytes.length) continue;
+
+        const pcm = new Int16Array(bytes.slice().buffer); // little-endian, like every browser platform
+        const buffer = ctx.createBuffer(1, pcm.length, rate);
+        const ch = buffer.getChannelData(0);
+        for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32768;
+
+        const src = ctx.createBufferSource();
+        src.buffer = buffer;
+        src.connect(analyser);
+        const at = Math.max(playHead, ctx.currentTime + 0.03);
+        src.start(at);
+        playHead = at + buffer.duration;
+        sources.add(src);
+        src.onended = () => sources.delete(src);
+        if (!started) { started = true; scheduleSentences(items, at, myGen); }
+      }
+      if (!started) throw new Error("no audio returned");
+      const endAt = playHead;
+      later(() => { if (myGen === gen) items.forEach((it) => endItem(it, true)); }, msUntil(endAt) + 40);
+    } catch (err) {
+      if (myGen !== gen || err.name === "AbortError") return;
+      if (started) {
+        const endAt = playHead;
+        later(() => { if (myGen === gen) items.forEach((it) => endItem(it, true)); }, msUntil(endAt) + 40);
+      } else {
+        // Nothing played: say these sentences with the browser voice, after any audio still playing.
+        onFallback && onFallback(err);
+        later(() => {
+          if (myGen !== gen) return;
+          for (const it of items) {
+            fallbackEngine.speak(it.text, {
+              onStart: () => { if (!it.ended) it.h.onStart && it.h.onStart(); },
+              onBoundary: (c) => { if (!it.ended) it.h.onBoundary && it.h.onBoundary(c); },
+              onEnd: (c) => endItem(it, c),
+            });
+          }
+        }, ctx ? msUntil(playHead) : 0);
+      }
+    } finally {
+      controllers.delete(ctrl);
+      if (myGen === gen) { fetching = false; pump(); }
+    }
+  }
+
+  return {
+    setVoice(v) { voice = v; },
+    prime() { ensureCtx(); },
+    speak(text, h = {}) {
+      ensureCtx();
+      const it = { text, h, ended: false, startedAt: 0 };
+      live.add(it);
+      waiting.push(it);
+      pump();
+    },
+    cancel() {
+      gen++;
+      controllers.forEach((c) => c.abort());
+      controllers.clear();
+      sources.forEach((s) => { try { s.stop(); } catch { /* already stopped */ } });
+      sources.clear();
+      timers.forEach(clearTimeout);
+      timers.clear();
+      waiting = [];
+      fetching = false;
+      groupsStarted = 0;
+      if (ctx) playHead = ctx.currentTime;
+      const pending = [...live];
+      live.clear();
+      for (const it of pending) {
+        if (it.ended) continue;
+        it.ended = true;
+        it.h.onEnd && it.h.onEnd(false);
+      }
+    },
+    /** Real output loudness 0..1, for the orb. */
+    level() {
+      if (!analyser || !sources.size) return 0;
+      analyser.getFloatTimeDomainData(levelData);
+      let sum = 0;
+      for (let i = 0; i < levelData.length; i++) sum += levelData[i] * levelData[i];
+      return clamp(Math.sqrt(sum / levelData.length) * 4.5);
+    },
+  };
+}
+
+/* --------------------------------------------------------------------------
+   Engine router: the rest of the app talks to `tts` only.
+   -------------------------------------------------------------------------- */
+const browserTTS = createBrowserTTS();
+let fallbackNoticeShown = false;
+const geminiTTS = createGeminiTTS(browserTTS, (err) => {
+  console.warn("Gemini voice unavailable, using the browser voice:", err.message);
+  if (!fallbackNoticeShown) { fallbackNoticeShown = true; toast("Gemini voice is busy right now, using the browser voice."); }
+});
+const tts = {
+  engine: browserTTS,
+  setRate(r) { browserTTS.setRate(r); },
+  prime() { browserTTS.prime(); geminiTTS.prime(); },
+  speak(text, h) { this.engine.speak(text, h); },
+  cancel() { geminiTTS.cancel(); browserTTS.cancel(); },
+  /** Real audio level if the engine has one (Gemini), otherwise null. */
+  level() { return this.engine.level ? this.engine.level() : null; },
+};
+
+/** speak(sentence): the one call the rest of the app uses. Swap `tts.engine` to change engines. */
 function speak(sentence, handlers) {
   const clean = stripMarkdown(sentence);
   if (!clean) { handlers && handlers.onEnd && handlers.onEnd(true); return; }
@@ -625,7 +848,7 @@ const ui = {
   scrim: $("scrim"), chatPanel: $("chatPanel"), chatLog: $("chatLog"), chatEmpty: $("chatEmpty"), chatCount: $("chatCount"), chatClose: $("chatClose"),
   settings: $("settings"), settingsBtn: $("settingsBtn"), settingsClose: $("settingsClose"),
   silenceInput: $("silenceInput"), silenceValue: $("silenceValue"),
-  voiceSelect: $("voiceSelect"), rateInput: $("rateInput"), rateValue: $("rateValue"),
+  voiceSelect: $("voiceSelect"), voiceHint: $("voiceHint"), rateInput: $("rateInput"), rateValue: $("rateValue"),
   headphonesInput: $("headphonesInput"), modelSelect: $("modelSelect"),
   toast: $("toast"),
 };
@@ -1227,6 +1450,12 @@ const orb = (() => {
     const rawLevel = mic.level(dt);
     micLevel += (rawLevel - micLevel) * ease(dt, rawLevel > micLevel ? 60 : 160);
     speakEnergy *= Math.exp(-dt / 200);
+    // Gemini voice: drive the pulse from the real output audio.
+    const outLevel = state === "speaking" ? tts.level() : null;
+    if (outLevel !== null) {
+      speakEnergy = Math.max(speakEnergy, outLevel);
+      if (outLevel > 0.02) lastBoundary = now;
+    }
     // Voices without word-boundary events (many Chrome network voices): fake a syllable rhythm.
     if (state === "speaking" && now - lastBoundary > 600) {
       const syll = Math.max(0, noise(t * 3.6) - 0.35) * 1.4;
@@ -1584,32 +1813,80 @@ function initSettingsUI() {
   loadModels();
 }
 
-function populateVoices() {
-  if (!("speechSynthesis" in window)) return;
-  const voices = speechSynthesis.getVoices();
-  if (!voices.length) return;
+/* ---------- Voices ----------
+   Values in the dropdown:
+     ""             Auto: browser "Natural" voice if there is one, else a Gemini voice
+     "gemini:Kore"  a Gemini cloud voice (most natural, ~1 s slower to start)
+     <voiceURI>     a voice built into this browser (instant)                      */
+let geminiVoices = [];            // filled from /api/config
+const NATURAL_RE = /natural|neural|online|wavenet|premium|enhanced/i;
+
+function browserVoicesRanked() {
+  if (!("speechSynthesis" in window)) return [];
   const lang = (navigator.language || "en").slice(0, 2).toLowerCase();
-  const sorted = [...voices].sort((a, b) => {
-    const am = a.lang.toLowerCase().startsWith(lang) ? 0 : 1;
-    const bm = b.lang.toLowerCase().startsWith(lang) ? 0 : 1;
-    return am - bm || a.name.localeCompare(b.name);
-  });
+  const score = (v) =>
+    (v.lang.toLowerCase().startsWith(lang) ? 0 : 4) +
+    (NATURAL_RE.test(v.name) ? 0 : 2) +
+    (/google|microsoft/i.test(v.name) ? 0 : 1);
+  return [...speechSynthesis.getVoices()].sort((a, b) => score(a) - score(b) || a.name.localeCompare(b.name));
+}
+
+function populateVoices() {
+  const ranked = browserVoicesRanked();
   ui.voiceSelect.textContent = "";
-  ui.voiceSelect.append(new Option("System default", ""));
-  for (const v of sorted) ui.voiceSelect.append(new Option(`${v.name} (${v.lang})`, v.voiceURI));
-  ui.voiceSelect.value = voices.some((v) => v.voiceURI === settings.voiceURI) ? settings.voiceURI : "";
+  ui.voiceSelect.append(new Option("Auto (best available)", ""));
+  if (geminiVoices.length) {
+    const g = document.createElement("optgroup");
+    g.label = "Gemini voices · most natural, ~1 s slower";
+    for (const v of geminiVoices) g.append(new Option(v.label, `gemini:${v.id}`));
+    ui.voiceSelect.append(g);
+  }
+  if (ranked.length) {
+    const b = document.createElement("optgroup");
+    b.label = "This browser's voices · instant";
+    for (const v of ranked) b.append(new Option(`${v.name}${NATURAL_RE.test(v.name) ? " ★" : ""}`, v.voiceURI));
+    ui.voiceSelect.append(b);
+  }
+  const exists = [...ui.voiceSelect.options].some((o) => o.value === settings.voiceURI);
+  ui.voiceSelect.value = exists ? settings.voiceURI : "";
   applyVoice();
 }
 
+/** Picks the engine + voice for the current setting and shows which one is in use. */
 function applyVoice() {
-  const v = speechSynthesis.getVoices().find((x) => x.voiceURI === settings.voiceURI);
-  tts.setVoice(v || null);
+  const ranked = browserVoicesRanked();
+  const lang = (navigator.language || "en").slice(0, 2).toLowerCase();
+  let choice = settings.voiceURI;
+
+  if (!choice) {
+    const natural = ranked.find((v) => NATURAL_RE.test(v.name) && v.lang.toLowerCase().startsWith(lang));
+    if (natural) choice = natural.voiceURI;
+    else if (geminiVoices.length) choice = `gemini:${geminiVoices[0].id}`;
+    else choice = ranked[0] ? ranked[0].voiceURI : "";
+  }
+
+  if (choice.startsWith("gemini:") && geminiVoices.some((v) => `gemini:${v.id}` === choice)) {
+    const id = choice.slice(7);
+    geminiTTS.setVoice(id);
+    tts.engine = geminiTTS;
+    ui.voiceHint.textContent = `Using Gemini voice ${id}. Sounds the most human; starts about a second later.`;
+  } else {
+    const v = ranked.find((x) => x.voiceURI === choice) || null;
+    browserTTS.setVoice(v);
+    tts.engine = browserTTS;
+    ui.voiceHint.textContent = v
+      ? `Using ${v.name}${NATURAL_RE.test(v.name) ? " (natural voice)" : ""}. Starts instantly.`
+      : "Using the browser's default voice.";
+  }
+  ui.rateInput.disabled = tts.engine !== browserTTS;
 }
 
 async function loadModels() {
   try {
     const res = await fetch("/api/config");
     const cfg = await res.json();
+    geminiVoices = Array.isArray(cfg.ttsVoices) ? cfg.ttsVoices : [];
+    populateVoices();
     ui.modelSelect.textContent = "";
     for (const m of cfg.models) ui.modelSelect.append(new Option(m.label, m.id));
     if (cfg.ready === false) {
